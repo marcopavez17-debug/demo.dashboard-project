@@ -1,6 +1,6 @@
-streamlit
+streamlit>=1.68.0
 pandas
-sqlalchemy
+sqlalchemy>=2.0
 pg8000
 faker
 python-dotenv

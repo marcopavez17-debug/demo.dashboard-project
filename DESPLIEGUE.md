@@ -1,46 +1,50 @@
-# Despliegue gratuito de la demo (acceso desde celular y desde cualquier lugar)
+# Despliegue gratuito en internet (PC y celular desde cualquier lugar)
 
-Resultado: una URL pública `https://TU-APP.streamlit.app` que abre en cualquier celular o PC.
-El dashboard ya es responsivo: en el celular los KPIs se apilan, los gráficos se ajustan al ancho
-y los filtros quedan en el menú lateral (flecha `>` arriba a la izquierda).
+## Estado actual (ya configurado)
+- **Base de datos en la nube (Neon):** vinculada al proyecto `mute-feather-14003734` (`production`), con el esquema creado y datos históricos cargados.
+- **Conexión SSL + Pooling:** el archivo `src/urlpg.py` acepta directamente la variable `DATABASE_URL` estándar de Neon (con TLS activo y `pg8000`).
+- **Diseño móvil:** el dashboard es responsivo en celulares (KPIs apilables, gráficos adaptables y filtros en el menú lateral `>`).
 
-Servicios (todos gratis, necesitas crear las cuentas tú): **GitHub**, **Neon** (Postgres) y **Streamlit Community Cloud**.
+---
 
-## 1. Base de datos en Neon
-1. Crea cuenta en https://neon.tech → *New project* (región más cercana a Chile: `AWS São Paulo` si aparece, si no `US East`).
-2. Copia el *connection string* y conviértelo al formato del proyecto:
-   `postgresql+pg8000://USUARIO:CLAVE@HOST/neondb?ssl_context=true`
-3. En tu `.env` local cambia temporalmente `DATABASE_URL` por esa URL (guarda la local para volver).
-4. Crea el esquema y los datos en la nube (tarda más que en local; 8.000 ventas bastan para la demo):
+## Lo que falta para publicarlo en internet (3 pasos cortos)
+
+### Paso 1: Subir este repositorio a GitHub
+1. Entra a https://github.com/new y crea un repositorio (por ejemplo `demo-dashboard-pymes`, **sin** marcar README ni `.gitignore`).
+2. En una terminal dentro de esta carpeta (`Demo-dashboard`), ejecuta reemplazando `TU-USUARIO`:
+   ```powershell
+   git remote add origin https://github.com/TU-USUARIO/demo-dashboard-pymes.git
+   git push -u origin main
    ```
-   .\.venv\Scripts\python db/init_db.py
-   .\.venv\Scripts\python db/seed.py 8000
-   ```
-5. Vuelve a poner la URL local en `.env` si quieres seguir desarrollando en local.
+   *(Nota: `.env`, `.env.local.bak`, `.neon`, `node_modules/` y `.venv/` ya están en `.gitignore`, por lo que tus credenciales NO se suben a GitHub).*
 
-## 2. Código en GitHub
-```
-git add .
-git commit -m "Dashboard de ventas"
-git branch -M main
-git remote add origin https://github.com/TU-USUARIO/demo-dashboard.git
-git push -u origin main
-```
-(`.env` y `.venv` están en `.gitignore`: las credenciales no se suben.)
+### Paso 2: Publicar la app gratis en Streamlit Community Cloud
+1. Entra a https://share.streamlit.io e inicia sesión con tu cuenta de GitHub.
+2. Haz clic en **Create app** y selecciona:
+   - **Repository:** `TU-USUARIO/demo-dashboard-pymes`
+   - **Branch:** `main`
+   - **Main file path:** `app.py`
+3. Abre **Advanced settings...**:
+   - **Python version:** selecciona **3.12**.
+   - **Secrets:** abre tu archivo `.env` local, copia el valor de `DATABASE_URL` (lo que está después de `DATABASE_URL=`) y pégalo con este formato TOML:
+     ```toml
+     [db]
+     url = "PEGA_AQUI_TU_DATABASE_URL_DE_NEON"
+     ```
+4. Haz clic en **Deploy!**. En ~2 minutos tendrás tu enlace público `https://TU-APP.streamlit.app`.
 
-## 3. Publicar en Streamlit Community Cloud
-1. https://share.streamlit.io → entra con GitHub → *Create app*.
-2. Repo `demo-dashboard`, rama `main`, archivo `app.py`.
-3. *Advanced settings*: Python **3.12** y pega en *Secrets* el contenido de `.streamlit/secrets.toml.example` con tu URL real de Neon.
-4. *Deploy*. En 2–3 minutos tendrás la URL pública. Ábrela en el celular y guárdala en la pantalla de inicio
-   (Chrome → ⋮ → *Agregar a pantalla de inicio*; Safari → Compartir → *Añadir a pantalla de inicio*).
+### Paso 3: Verlo en tu celular y activar ventas "en vivo"
+- **En el celular:** abre la URL `https://TU-APP.streamlit.app` en Chrome o Safari. Para dejarlo como ícono de app en tu teléfono:
+  - **Android (Chrome):** menú `⋮` → *Agregar a la pantalla principal*.
+  - **iPhone (Safari):** botón *Compartir* → *Agregar a inicio*.
+- **Ventas automáticas cada ~10 min (opcional):** en tu repositorio de GitHub ve a *Settings → Secrets and variables → Actions → New repository secret*, crea el secret `DATABASE_URL` con el mismo valor de Neon. El workflow `.github/workflows/simulador.yml` insertará ventas periódicas gratis, o puedes pulsarlo manualmente en la pestaña *Actions → Simulador de ventas → Run workflow* justo antes de una reunión.
+- **Ventas cada 2–5 segundos durante una reunión en vivo:** si estás mostrando la demo a un cliente y quieres que los números cambien frente a sus ojos cada 10 s, ejecuta desde tu PC:
+  ```powershell
+  .\.venv\Scripts\python db/simulador.py
+  ```
+  Como tu `.env` ya apunta a Neon, cada venta insertada aparecerá en vivo en el celular del cliente y en cualquier navegador abierto.
 
-## 4. Ventas "en vivo" y mantenerla despierta
-- En GitHub: *Settings → Secrets and variables → Actions → New secret* → `DATABASE_URL` = la URL de Neon.
-  El workflow `.github/workflows/simulador.yml` inserta ventas cada ~10 min.
-- Límites del plan gratis: Streamlit duerme la app tras ~12 h sin visitas (se despierta con un botón, ~30 s) y Neon suspende
-  el cómputo tras 5 min sin uso (el primer cargado puede tardar unos segundos). **Abre la URL 5 minutos antes de cada demo.**
-- Si necesitas disponibilidad garantizada para clientes de pago, el siguiente paso es un plan pago (Render/Railway/VPS).
+---
 
-## Seguridad
-Es una demo con datos ficticios: no conectes aquí bases reales de clientes. Para clientes reales usa un usuario de solo lectura y SSL.
+## Recomendación antes de una demo con clientes
+En los planes gratuitos, Streamlit Community Cloud duerme la app tras varias horas sin visitas y Neon suspende el cómputo tras 5 minutos de inactividad. **Abre el enlace desde tu celular 2 a 5 minutos antes de entrar a la reunión** para que cargue de inmediato frente al cliente.

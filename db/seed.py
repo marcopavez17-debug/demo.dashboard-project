@@ -1,13 +1,13 @@
-"""Carga datos maestros y ~12 meses de ventas históricas ficticias.
-Uso: python db/seed.py [n_ventas]   (por defecto 20000)"""
+"""Carga datos maestros y ~12 meses de ventas históricas ficticias por lotes rápidos.
+Uso: python db/seed.py [n_ventas]   (por defecto 12000)"""
 import random
 import sys
 from datetime import datetime, timedelta, timezone
 from faker import Faker
-from sqlalchemy import text
-from common import get_engine, crear_venta
+from sqlalchemy import MetaData, Table, insert, text
+from common import CANALES, CANAL_PESOS, PAGOS, PAGO_PESOS, get_engine
 
-N_VENTAS = int(sys.argv[1]) if len(sys.argv) > 1 else 20000
+N_VENTAS = int(sys.argv[1]) if len(sys.argv) > 1 else 12000
 fake = Faker("es_CL")
 random.seed(42)
 Faker.seed(42)
@@ -31,38 +31,76 @@ CATALOGO = {
 
 
 def hora_realista():
-    # Más ventas entre 10 y 22 hs
     return random.choices(range(24), [1,1,1,1,1,1,2,3,4,6,8,8,8,7,7,7,8,9,10,10,9,7,4,2])[0]
 
 
+def _lotes(seq, tam=500):
+    for i in range(0, len(seq), tam):
+        yield seq[i:i + tam]
+
+
 def main():
-    eng = get_engine()
+    eng = get_engine(direct=True)
+    meta = MetaData()
+    t_regiones = Table("regiones", meta, autoload_with=eng)
+    t_categorias = Table("categorias", meta, autoload_with=eng)
+    t_productos = Table("productos", meta, autoload_with=eng)
+    t_vendedores = Table("vendedores", meta, autoload_with=eng)
+    t_clientes = Table("clientes", meta, autoload_with=eng)
+    t_ventas = Table("ventas", meta, autoload_with=eng)
+    t_items = Table("venta_items", meta, autoload_with=eng)
+
     with eng.begin() as conn:
-        for r in REGIONES:
-            conn.execute(text("INSERT INTO regiones (nombre) VALUES (:n)"), {"n": r})
-        for cat, prods in CATALOGO.items():
-            cid = conn.execute(text("INSERT INTO categorias (nombre) VALUES (:n) RETURNING id"), {"n": cat}).scalar()
-            for i, (nombre, precio, costo) in enumerate(prods, 1):
-                conn.execute(text("""INSERT INTO productos (sku, nombre, categoria_id, precio_lista, costo)
-                                     VALUES (:s,:n,:c,:p,:co)"""),
-                             dict(s=f"{cat[:3].upper()}-{i:03d}", n=nombre, c=cid, p=precio, co=costo))
+        existentes = conn.execute(text("SELECT COUNT(*) FROM ventas")).scalar()
+        if existentes and existentes > 0:
+            print(f"La base ya contiene {existentes} ventas. No se duplicaron datos.")
+            return
+
+        if not conn.execute(text("SELECT COUNT(*) FROM regiones")).scalar():
+            conn.execute(insert(t_regiones).values([{"nombre": r} for r in REGIONES]))
+
+        if not conn.execute(text("SELECT COUNT(*) FROM categorias")).scalar():
+            conn.execute(insert(t_categorias).values([{"nombre": c} for c in CATALOGO]))
+            cat_map = dict(conn.execute(text("SELECT nombre, id FROM categorias")).fetchall())
+            prods_rows = []
+            for cat, prods in CATALOGO.items():
+                for i, (nombre, precio, costo) in enumerate(prods, 1):
+                    prods_rows.append({
+                        "sku": f"{cat[:3].upper()}-{i:03d}",
+                        "nombre": nombre,
+                        "categoria_id": cat_map[cat],
+                        "precio_lista": precio,
+                        "costo": costo,
+                    })
+            conn.execute(insert(t_productos).values(prods_rows))
 
         reg_ids = [r[0] for r in conn.execute(text("SELECT id FROM regiones ORDER BY id"))]
-        for rid in reg_ids:
-            for _ in range(3):
-                conn.execute(text("INSERT INTO vendedores (nombre, region_id) VALUES (:n,:r)"),
-                             dict(n=fake.name(), r=rid))
-        for _ in range(600):
-            conn.execute(text("INSERT INTO clientes (nombre, email, region_id) VALUES (:n,:e,:r)"),
-                         dict(n=fake.name(), e=fake.unique.email(),
-                              r=random.choices(reg_ids, REGION_PESOS)[0]))
+        if not conn.execute(text("SELECT COUNT(*) FROM vendedores")).scalar():
+            vend_rows = [{"nombre": fake.name(), "region_id": rid} for rid in reg_ids for _ in range(3)]
+            conn.execute(insert(t_vendedores).values(vend_rows))
+
+        if not conn.execute(text("SELECT COUNT(*) FROM clientes")).scalar():
+            cli_rows = [
+                {"nombre": fake.name(), "email": fake.unique.email(),
+                 "region_id": random.choices(reg_ids, REGION_PESOS)[0]}
+                for _ in range(600)
+            ]
+            conn.execute(insert(t_clientes).values(cli_rows))
 
         clientes = [tuple(r) for r in conn.execute(text("SELECT id, region_id FROM clientes"))]
         vendedores = [tuple(r) for r in conn.execute(text("SELECT id, region_id FROM vendedores"))]
-        productos = [tuple(r) for r in conn.execute(text("SELECT id, precio_lista FROM productos"))]
+        productos = [(r[0], float(r[1])) for r in conn.execute(text("SELECT id, precio_lista FROM productos"))]
+        vend_por_region = {
+            rid: [v[0] for v in vendedores if v[1] == rid] or [None]
+            for rid in reg_ids
+        }
 
         ahora = datetime.now(timezone.utc)
-        for n in range(N_VENTAS):
+        next_id = (conn.execute(text("SELECT COALESCE(MAX(id), 0) FROM ventas")).scalar() or 0) + 1
+        ventas_rows = []
+        items_rows = []
+
+        for _ in range(N_VENTAS):
             dias = int(random.triangular(0, 365, 0))
             f = ahora - timedelta(days=dias)
             if f.weekday() < 5 and random.random() < 0.25:
@@ -70,10 +108,44 @@ def main():
             f = f.replace(hour=hora_realista(), minute=random.randint(0, 59), second=random.randint(0, 59))
             if f > ahora:
                 f = ahora - timedelta(minutes=random.randint(1, 600))
-            crear_venta(conn, f, clientes, vendedores, productos)
-            if n % 2000 == 0:
-                print(f"  {n}/{N_VENTAS}")
-    print("Datos cargados.")
+
+            cli_id, region_id = random.choice(clientes)
+            elegidos = random.sample(productos, random.randint(1, min(4, len(productos))))
+            vid = next_id
+            next_id += 1
+
+            total = 0.0
+            for prod_id, precio in elegidos:
+                cant = random.choices([1, 2, 3, 5, 10], [55, 25, 10, 7, 3])[0]
+                desc = random.choice([0, 0, 0, 5, 10, 15])
+                total += precio * cant * (1 - desc / 100)
+                items_rows.append({
+                    "venta_id": vid,
+                    "producto_id": prod_id,
+                    "cantidad": cant,
+                    "precio_unitario": precio,
+                    "descuento": desc,
+                })
+
+            ventas_rows.append({
+                "id": vid,
+                "fecha_hora": f,
+                "cliente_id": cli_id,
+                "vendedor_id": random.choice(vend_por_region[region_id]),
+                "region_id": region_id,
+                "canal": random.choices(CANALES, CANAL_PESOS)[0],
+                "estado": random.choices(["completada", "pendiente", "cancelada"], [92, 4, 4])[0],
+                "medio_pago": random.choices(PAGOS, PAGO_PESOS)[0],
+                "total": round(total, 2),
+            })
+
+        print(f"Insertando {len(ventas_rows)} ventas y {len(items_rows)} ítems en lotes...", flush=True)
+        for lote in _lotes(ventas_rows, 500):
+            conn.execute(insert(t_ventas).values(lote))
+        for lote in _lotes(items_rows, 1000):
+            conn.execute(insert(t_items).values(lote))
+        conn.execute(text("SELECT setval(pg_get_serial_sequence('ventas', 'id'), (SELECT MAX(id) FROM ventas))"))
+    print("Datos cargados en la base de datos.")
 
 
 if __name__ == "__main__":

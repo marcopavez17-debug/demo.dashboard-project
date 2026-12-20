@@ -1,16 +1,23 @@
 import os
 import random
+import sys
+from pathlib import Path
+
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
-load_dotenv()
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR))
+from src.urlpg import crear_engine_pg  # noqa: E402
+
+load_dotenv(ROOT_DIR / ".env")
 
 
-def get_engine():
-    url = os.getenv("DATABASE_URL")
+def get_engine(*, direct: bool = False):
+    url = (os.getenv("DATABASE_URL_UNPOOLED") if direct else None) or os.getenv("DATABASE_URL")
     if not url:
         raise SystemExit("Falta DATABASE_URL (ver .env.example)")
-    return create_engine(url, pool_pre_ping=True)
+    return crear_engine_pg(url)
 
 
 CANALES = ["Online", "Tienda", "Telefono", "Distribuidor"]

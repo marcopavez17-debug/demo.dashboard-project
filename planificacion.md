@@ -1,56 +1,57 @@
 # Planificación: Dashboard de Ventas en Tiempo Real para PYMEs
 
-Stack: **Python + Streamlit + PostgreSQL**. Hosting gratuito: **Streamlit Community Cloud** (app) + **Neon** o **Supabase** (Postgres).
+Stack: **Python + Streamlit + ECharts + PostgreSQL (Neon)**. Hosting gratuito: **Streamlit Community Cloud** (app) + **Neon** (Postgres).
 
 ## 1. Objetivos
-- Ventas casi en tiempo real de una empresa.
-- Filtros por **región**, **producto** y **fecha**.
-- KPIs y gráficos interactivos.
-- BD Postgres realista, fácil de reemplazar por la BD de futuros clientes.
+- Ventas casi en tiempo real de una empresa, accesible desde PC y celular en cualquier lugar.
+- Filtros por **región**, **producto** y **rango de fechas**.
+- KPIs comparados contra el periodo anterior y gráficos interactivos.
+- BD Postgres realista en la nube, fácil de conectar a las BD de futuros clientes mediante una vista contrato.
 - Demo pública y gratuita.
 
 ## 2. Arquitectura
 ```
-Streamlit (app.py) --SQLAlchemy--> PostgreSQL (Docker local / Neon)
-        ^ st.fragment(run_every)          ^ simulador de ventas
+Navegador / Celular ──HTTPS──▶ Streamlit (app.py) ──SQLAlchemy + pg8000 (SSL)──▶ Neon Postgres
+       ▲ @st.fragment(run_every="10s")                                                ▲
+                                                                   simulador.py / GitHub Actions
 ```
-Estructura: `app.py`, `requirements.txt`, `src/` (db, queries, kpis, charts, config_cliente), `db/` (schema.sql, init_db.py, seed.py, simulador.py, common.py), `.streamlit/`.
+Estructura: `app.py`, `requirements.txt`, `src/` (`db.py`, `urlpg.py`, `queries.py`, `charts.py`), `db/` (`schema.sql`, `init_db.py`, `seed.py`, `simulador.py`, `common.py`, `onboarding_cliente.sql`), `.streamlit/`, `.github/workflows/simulador.yml`.
 
-## 3. Base de datos (HECHO)
+## 3. Base de datos PostgreSQL en Neon (HECHO)
+- Proyecto Neon vinculado: `mute-feather-14003734` (`production`).
 - Tablas: `regiones`, `categorias`, `productos`, `clientes`, `vendedores`, `ventas`, `venta_items`.
-- Índices por fecha, región, cliente, producto.
+- Índices por fecha, región, cliente y producto.
 - **Vista contrato `v_ventas_detalle`**: `venta_id, fecha, region, producto, categoria, cantidad, ingreso, costo, canal, cliente`. El dashboard solo lee esta vista.
-- `seed.py`: ~37.000 líneas de venta en 12 meses (Faker). `simulador.py`: ventas en vivo (`--lote N` para GitHub Actions).
-- Driver: **pg8000** (Python puro; psycopg 3 bloqueado por política de Windows).
+- `seed.py`: carga por lotes de ~12 meses de historial realista (`es_CL`).
+- `simulador.py`: ventas en vivo cada 2–5 s (`--lote N` para GitHub Actions).
+- Driver: **pg8000** con contexto TLS verificado automático (`src/urlpg.py`).
 
-## 4. Integración de clientes futuros
-1. Contrato de datos: la vista `v_ventas_detalle`.
-2. Script SQL de mapeo por cliente que crea esa vista en su BD.
-3. Configuración por cliente (URL, nombre de vista, logo/colores) en secrets.
-4. Usuario de BD solo lectura + SSL.
-5. Otros motores vía SQLAlchemy; Excel/CSV vía carga a Postgres.
+## 4. Integración de clientes futuros (HECHO)
+1. **Contrato de datos**: la vista `v_ventas_detalle`.
+2. **Script plantilla** (`db/onboarding_cliente.sql`): mapea las tablas reales del cliente a `v_ventas_detalle` sin modificar el código Python.
+3. **Seguridad**: rol de solo lectura (`GRANT SELECT ON v_ventas_detalle`), conexión cifrada SSL (`sslmode=require`) y credenciales en `st.secrets`.
+4. **Otros orígenes**: otros motores SQL vía SQLAlchemy o archivos Excel/CSV cargados a Postgres.
 
-## 5. Dashboard
-- Sidebar: región, producto (multiselect), rango de fechas.
-- KPIs: ventas totales, pedidos, ticket promedio, unidades, margen %, ventas de hoy (con delta).
-- Gráficos Plotly: línea temporal, barras por región, top 10 productos, dona por categoría/canal, heatmap día×hora.
-- Tabla de últimas ventas + descarga CSV.
-- Tiempo real: `@st.fragment(run_every="10s")`, `@st.cache_data(ttl=10)`, agregación en SQL.
+## 5. Dashboard Streamlit (HECHO)
+- **Sidebar**: región y producto (`st.multiselect`) + rango de fechas (`st.date_input`).
+- **KPIs** (`st.metric` con delta): ventas totales, pedidos, ticket promedio, unidades y margen %.
+- **Gráficos interactivos** (`st.echarts_chart`): serie temporal con zoom, barras por región, top 10 productos, donas por categoría y canal, y distribución día × hora.
+- **Tabla** de últimas ventas + botón `Descargar CSV`.
+- **Tiempo real**: `@st.fragment(run_every="10s")`, `@st.cache_data(ttl=10)` y agregaciones `GROUP BY` en SQL.
 
-## 6. Despliegue gratuito
-Streamlit Community Cloud (app) + Neon/Supabase (Postgres) + GitHub Actions cron (simulador). Secrets en el panel de Streamlit; `.env` y `secrets.toml` fuera de git.
+## 6. Despliegue gratuito en internet
+- **Base de datos Neon**: lista en la nube.
+- **GitHub + Streamlit Community Cloud**: publicar repositorio y configurar `[db].url` en Secrets (pasos detallados en `DESPLIEGUE.md`).
+- **GitHub Actions**: `.github/workflows/simulador.yml` mantiene ventas frescas cada ~10 min.
 
-## 7. Fases
+## 7. Estado de las fases
 | Fase | Estado |
 |---|---|
-| 1. Preparación (venv, estructura) | Hecho |
-| 2. Base de datos (schema, vista) | Hecho |
-| 3. Datos (seed, simulador) | Hecho |
-| 4. Dashboard v1 (conexión, filtros, KPIs) | Pendiente |
-| 5. Gráficos y tiempo real | Pendiente |
-| 6. Multi-cliente | Pendiente |
-| 7. Despliegue (Neon + Streamlit Cloud + Actions) | Pendiente |
-| 8. Pulido | Pendiente |
-
-## 8. Riesgos
-Free tiers que duermen (despertar antes de la demo); lentitud con muchos datos (SQL agregado, índices, caché); esquemas dispares de clientes (contrato + mapeo); credenciales (secrets, solo lectura); demo pública solo con datos ficticios.
+| 1. Preparación (venv, estructura, git) | Hecho |
+| 2. Base de datos (schema, índices, vista contrato) | Hecho |
+| 3. Datos (seed en lotes + simulador en vivo) | Hecho |
+| 4. Dashboard v1 (conexión SSL, filtros, KPIs) | Hecho |
+| 5. Gráficos ECharts, CSV y tiempo real | Hecho |
+| 6. Plantilla de onboarding para clientes (`onboarding_cliente.sql`) | Hecho |
+| 7. Base en la nube (Neon vinculada y poblada) | Hecho |
+| 8. Publicación final (push a GitHub + Streamlit Cloud) | Listo para subir (`DESPLIEGUE.md`) |

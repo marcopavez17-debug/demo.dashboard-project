@@ -45,7 +45,7 @@ def heatmap(df: pd.DataFrame) -> dict:
         "tooltip": {"valueFormatter": FMT},
         "grid": {"left": 8, "right": 16, "top": 8, "bottom": 56, "containLabel": True},
         "dataset": {"source": d[["hora", "dia", "ingreso"]]},
-        "xAxis": {"type": "category", "data": [f"{h:02d}" for h in range(24)], "name": "Hora"},
+        "xAxis": {"type": "category", "data": [f"{h:02d}" for h in range(24)]},
         "yAxis": {"type": "category", "data": DIAS, "inverse": True},
         "visualMap": {"min": 0, "max": float(d["ingreso"].max()) if len(d) else 1,
                       "dimension": "ingreso", "calculable": True, "orient": "horizontal",

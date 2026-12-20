@@ -5,12 +5,14 @@ Orden de búsqueda de la URL:
 2. variable de entorno DATABASE_URL (.env local)
 """
 import os
+from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
-from sqlalchemy import create_engine
 
-load_dotenv()
+from src.urlpg import crear_engine_pg
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 
 def _url() -> str:
@@ -26,4 +28,4 @@ def _url() -> str:
 
 @st.cache_resource
 def get_engine():
-    return create_engine(_url(), pool_pre_ping=True, pool_size=3, max_overflow=2)
+    return crear_engine_pg(_url(), pool_size=3, max_overflow=2)

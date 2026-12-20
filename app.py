@@ -40,9 +40,8 @@ regiones, productos = tuple(regiones), tuple(productos)
 
 @st.fragment(run_every="10s")
 def tablero(regiones, productos, d0, d1):
-    args = (regiones, productos, d0, d1)
-    k = queries.kpis(*args)
-    a, p = k["actual"], k["previo"]
+    datos = queries.cargar_tablero(regiones, productos, d0, d1)
+    a, p = datos["actual"], datos["previo"]
     for d in (a, p):
         d["pedidos"], d["unidades"] = int(d["pedidos"]), int(d["unidades"])
     ticket = a["ingreso"] / a["pedidos"] if a["pedidos"] else 0
@@ -69,40 +68,49 @@ def tablero(regiones, productos, d0, d1):
 
     with st.container(border=True):
         st.markdown("**Evolución de ventas**")
-        st.echarts_chart(charts.linea_tiempo(queries.serie_tiempo(*args)), height=320,
+        st.echarts_chart(charts.linea_tiempo(datos["serie"]), height=320,
                          alt="Ventas en el tiempo para el periodo y filtros seleccionados")
 
     c1, c2 = st.columns(2)
     with c1, st.container(border=True):
         st.markdown("**Ventas por región**")
-        df = queries.por_region(*args)
+        df = datos["por_region"]
         st.echarts_chart(charts.barras_horizontales(df, "region"), height=60 + 40 * len(df),
                          alt="Ventas por región, ordenadas de mayor a menor")
     with c2, st.container(border=True):
         st.markdown("**Top 10 productos**")
-        df = queries.top_productos(*args)
+        df = datos["top_productos"]
         st.echarts_chart(charts.barras_horizontales(df, "producto"), height=60 + 40 * len(df),
                          alt="Los diez productos más vendidos")
 
     c3, c4 = st.columns(2)
     with c3, st.container(border=True):
         st.markdown("**Ventas por categoría**")
-        st.echarts_chart(charts.dona(queries.por_categoria(*args), "categoria"), height=320,
+        st.echarts_chart(charts.dona(datos["por_categoria"], "categoria"), height=320,
                          alt="Participación de cada categoría en las ventas")
     with c4, st.container(border=True):
         st.markdown("**Ventas por canal**")
-        st.echarts_chart(charts.dona(queries.por_canal(*args), "canal"), height=320,
+        st.echarts_chart(charts.dona(datos["por_canal"], "canal"), height=320,
                          alt="Participación de cada canal de venta")
 
     with st.container(border=True):
         st.markdown("**Cuándo se vende: día de la semana y hora**")
-        st.echarts_chart(charts.heatmap(queries.heatmap(*args)), height=340,
-                         alt="Mapa de calor de ventas por día de la semana y hora")
+        st.echarts_chart(charts.heatmap(datos["heatmap"]), height=340,
+                         alt="Distribución de ventas según día de la semana y hora del día")
 
     with st.container(border=True):
-        st.markdown("**Últimas ventas**")
+        ultimas = datos["recientes"]
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown("**Últimas ventas**")
+            st.download_button(
+                "Descargar CSV",
+                data=ultimas.to_csv(index=False).encode("utf-8-sig"),
+                file_name=f"ventas_{d0}_{d1}.csv",
+                mime="text/csv",
+                icon=":material/download:",
+            )
         st.dataframe(
-            queries.recientes(*args), hide_index=True, alt="Últimas quince líneas de venta",
+            ultimas, hide_index=True, alt="Últimas quince líneas de venta registradas",
             column_config={"ingreso": st.column_config.NumberColumn("Ingreso", format="dollar"),
                            "fecha": "Fecha", "region": "Región", "producto": "Producto",
                            "cantidad": "Cant.", "canal": "Canal", "cliente": "Cliente"},

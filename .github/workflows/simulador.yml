@@ -1,0 +1,21 @@
+name: Simulador de ventas
+
+# Inserta ventas nuevas en la BD de la demo para que el dashboard se vea "vivo".
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # cada 10 min (GitHub no garantiza puntualidad exacta)
+  workflow_dispatch:
+
+jobs:
+  simular:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install sqlalchemy pg8000 faker python-dotenv
+      - run: python db/simulador.py --lote 6
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
